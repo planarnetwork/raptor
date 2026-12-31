@@ -85,7 +85,8 @@ destination and join the results.
   journeys.
 
 A journey that ends on foot is compared with the interchange time of the station it walks from
-added to it, so a train arriving a few minutes later can be preferred to it.
+added to it, so a train arriving later can be preferred to it: usually by a few minutes, by 20 or so where
+several footpaths follow each other.
 
 ### Range Query
 
