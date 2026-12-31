@@ -14,7 +14,7 @@ results can be filtered on multiple criteria after they are found.
 Additional features not in the paper implementation:
  - Calendars are checked to ensure services are running on the specified day
  - Multi-day journeys
- - The origin and destination may be a set of stops
+ - The origin and destination may be a set of stops, searched as one query for the best journeys between them
  - Interchange time at each station is applied
  - Pickup / set down marker of stop times are obeyed
  - Multi-criteria journey filtering
@@ -57,7 +57,7 @@ const journeys = query.plan("NRW", "STA", new Date(), 9 * 60 * 60);
 
 ### Group Station Depart After Query
 
-Find results from multiple origin and destinations
+Find the best journeys from any of several origins to any of several destinations
 
 ```
 const fs = require("fs");
@@ -69,6 +69,24 @@ const resultsFactory = new JourneyFactory();
 const query = new GroupStationDepartAfterQuery(network, resultsFactory);
 const journeys = query.plan(["NRW"], ["LST", "EUS"], new Date(), 9 * 60 * 60);
 ```
+
+The two lists are one place each. A journey is returned if no other, between any of the stations,
+arrives as soon in as few legs, and its legs say which stations it uses. A walk is a leg. So there
+is not a journey for every destination: to have the best journeys to each, plan once per
+destination and join the results.
+
+- A journey does not walk from one origin to start at another, or finish by walking from one
+  destination to another. It may walk to or from a station in neither list.
+- A train that calls at several origins is boarded at the last of them, and a journey ends at the
+  first destination it reaches.
+- Of journeys arriving together on as many trains, the one departing later is kept where the scan
+  found both, then the one walking least. The order of the lists makes no difference.
+- A station in both lists is not a destination. With no origins or destinations left there are no
+  journeys.
+
+A journey that ends on foot is compared with the interchange time of the station it walks from
+added to it, so a train arriving later can be preferred to it: usually by a few minutes, by 20 or so where
+several footpaths follow each other.
 
 ### Range Query
 

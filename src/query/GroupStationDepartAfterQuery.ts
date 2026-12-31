@@ -10,6 +10,7 @@ import type { AnyLeg, Journey } from "../results/Journey.js";
 import type { JourneyFilter } from "../results/filter/JourneyFilter.js";
 import { NOT_REACHED, type StopIdx } from "../network/Timetable.js";
 import type { Arrivals } from "../raptor/ScanResults.js";
+import { bestJourneys } from "../results/bestJourneys.js";
 
 /**
  * Seconds in a day
@@ -18,6 +19,12 @@ const DAY = 86400;
 
 /**
  * Implementation of Raptor that searches for journeys between a set of origin and destinations.
+ *
+ * The journeys returned are the best from any origin to any destination, not the best to each
+ * destination: none arrives no later than another in no more legs. A journey does not walk from
+ * one origin to start at another, a train calling at several origins is boarded at the last of them,
+ * and a journey ends at the first destination it reaches. A station in both sets is not a
+ * destination.
  *
  * Only returns results from a single pass of the Raptor algorithm.
  */
@@ -35,16 +42,22 @@ export class GroupStationDepartAfterQuery {
   }
 
   /**
-   * Plan a journey between the origin and destination set of stops on the given date and time
+   * Plan a journey from any of the origins to any of the destinations on the given date and time,
+   * the journey of fewest legs first. The order the stations are given in makes no difference.
    */
   public plan(origins: StopID[], destinations: StopID[], date: Date, time: Time): Journey[] {
     checkCovered(this.network, getDateNumber(date));
 
     // the algorithm works in stop indexes, the query in the ids the caller knows
-    const originTimes: Origins = new Map(this.toStopIndexes(origins).map(stop => [stop, time]));
+    const originStops = this.toStopIndexes(origins);
+    const destinationStops = this.toStopIndexes(destinations).filter(stop => !originStops.includes(stop));
 
-    // get results for every destination and flatten into a single array
-    const results = this.getJourneys(originTimes, this.toStopIndexes(destinations), date);
+    if (originStops.length === 0 || destinationStops.length === 0) {
+      return [];
+    }
+
+    const originTimes: Origins = new Map(originStops.map(stop => [stop, time]));
+    const results = bestJourneys(this.getJourneys(originTimes, destinationStops, date), time);
 
     // apply each filter to the results
     return this.filters.reduce((rs, filter) => filter.apply(rs), results);
@@ -58,7 +71,9 @@ export class GroupStationDepartAfterQuery {
     const connectionIndexes: ConnectionIndex[] = [];
 
     for (let i = 0; i < this.maxSearchDays; i++) {
-      const [kConnections, bestArrivals] = this.raptor.scan(origins, getDateNumber(startDate));
+      // a later day's rounds count only that day's legs, so an arrival in one says nothing about the
+      // journeys of fewer legs altogether, and that day is scanned one to all
+      const [kConnections, bestArrivals] = this.raptor.scan(origins, getDateNumber(startDate), i === 0 ? destinations : []);
       const results = this.getJourneysFromConnections(kConnections, connectionIndexes, destinations);
 
       if (results.length > 0) {
@@ -92,10 +107,16 @@ export class GroupStationDepartAfterQuery {
     return origins;
   }
 
+  /**
+   * The stops the feed has, once each and in an order of their own, so that which of two equal
+   * journeys is found does not depend on the order the caller listed the stations in
+   */
   private toStopIndexes(stops: StopID[]): StopIdx[] {
-    return stops
+    const indexes = stops
       .map(stop => this.network.stopIndex.get(stop))
       .filter(stop => stop !== undefined);
+
+    return [...new Set(indexes)].sort((a, b) => a - b);
   }
 
   /**

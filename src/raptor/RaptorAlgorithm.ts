@@ -25,10 +25,16 @@ export class RaptorAlgorithm {
 
   /**
    * Perform a plan of the routes at a given time and return the resulting kConnections index
+   *
+   * With no destinations every stop is reached as soon as it can be, one to all. With destinations
+   * the scan is only asked for the best journeys to any of them, so nothing that arrives no sooner
+   * than the best arrival at one is followed: a stop that is not on the way to a best journey may
+   * be missing from the result, as may a destination another one is reached no later than.
    */
-  public scan(origins: Origins, date: DateNumber): [ConnectionIndex, Arrivals] {
+  public scan(origins: Origins, date: DateNumber, destinations: StopIdx[] = []): [ConnectionIndex, Arrivals] {
+    const { interchange } = this.timetable;
     const tripScanner = new TripScanner(this.timetable.routes, date);
-    const results = new ScanResults(this.timetable.interchange.length, origins);
+    const results = new ScanResults(interchange.length, origins, destinations, interchange);
 
     let markedStops = [...origins.keys()];
 
@@ -63,7 +69,7 @@ export class RaptorAlgorithm {
         const previousArrival = results.previousArrival(stop);
         const arrival = trip === NO_TRIP ? NOT_REACHED : this.routes.arrival(trip, pi) + interchange[stop];
 
-        if (this.routes.canDropOff(pi) && arrival < results.bestArrival(stop)) {
+        if (this.routes.canDropOff(pi) && results.isImprovement(stop, arrival)) {
           results.setTrip(route, this.routes.globalTrip(trip), boardingPoint, pi, stop, arrival);
         }
         // reaching the stop earlier by other means may make an earlier trip on this route
@@ -92,7 +98,7 @@ export class RaptorAlgorithm {
         const to = destination[i];
         const arrival = previousArrival + duration[i] + interchange[to];
 
-        if (from[i] <= arrival && until[i] >= arrival && arrival < results.bestArrival(to)) {
+        if (from[i] <= arrival && until[i] >= arrival && results.isImprovement(to, arrival)) {
           results.setTransfer(index[i], to, arrival);
         }
       }
