@@ -1,9 +1,10 @@
 import { getDateNumber } from "@gb-transit/gtfs-loader";
 import type { StopID, Time } from "@gb-transit/gtfs-loader";
 import type { Network } from "../network/Network.js";
-import type { Journey } from "../results/Journey.js";
+import { isTimetableLeg, type Journey } from "../results/Journey.js";
 import type { JourneyFilter } from "../results/filter/JourneyFilter.js";
 import type { AsyncPlanner } from "./AsyncPlanner.js";
+import { collectDepartures } from "./collectDepartures.js";
 import { dayOffset, NOT_COVERED } from "../network/TripCalendar.js";
 
 const ONE_DAY = 24 * 60 * 60;
@@ -56,7 +57,8 @@ export class ParallelRangeQuery {
       );
 
       for (const journeys of found) {
-        results.push(...journeys);
+        // a walk all the way can set off at any time, so it is not one of the range's
+        results.push(...journeys.filter(journey => journey.legs.some(isTimetableLeg)));
       }
 
       if (this.applyFilters(results).length >= maxResults) {
@@ -81,7 +83,8 @@ export class ParallelRangeQuery {
       return [];
     }
 
-    const { routes, transfers } = this.network.timetable;
+    const { timetable } = this.network;
+    const { routes, transfers } = timetable;
     const offset = dayOffset(routes.calendar, getDateNumber(date));
 
     if (offset === NOT_COVERED) {
@@ -90,50 +93,13 @@ export class ParallelRangeQuery {
 
     const times = new Set<Time>();
 
-    this.collectDepartures(times, stop, 0, offset, from, until);
+    collectDepartures(times, timetable, stop, 0, offset, from, until);
 
     for (let i = transfers.offsets[stop]; i < transfers.offsets[stop + 1]; i++) {
-      this.collectDepartures(times, transfers.destination[i], transfers.duration[i], offset, from, until);
+      collectDepartures(times, timetable, transfers.destination[i], transfers.duration[i], offset, from, until);
     }
 
     return [...times].sort((a, b) => a - b);
-  }
-
-  /**
-   * Add the times a journey could leave the origin to catch a trip departing the given stop, which
-   * is the trip's departure less the time it takes to walk there.
-   */
-  private collectDepartures(
-    times: Set<Time>,
-    stop: number,
-    walk: Time,
-    offset: number,
-    from: Time,
-    until: Time
-  ): void {
-    const { routes, routesByStop } = this.network.timetable;
-    const { stopOffsets, stopTimesBase, tripOffsets, departures, calendar } = routes;
-
-    for (let i = routesByStop.offsets[stop]; i < routesByStop.offsets[stop + 1]; i++) {
-      const route = routesByStop.route[i];
-      const position = routesByStop.position[i];
-      const stopsInRoute = stopOffsets[route + 1] - stopOffsets[route];
-      const numTrips = tripOffsets[route + 1] - tripOffsets[route];
-
-      for (let t = 0; t < numTrips; t++) {
-        const trip = tripOffsets[route] + t;
-
-        if ((calendar.runs[offset + (trip >> 3)] & (1 << (trip & 7))) === 0) {
-          continue;
-        }
-
-        const departure = departures[stopTimesBase[route] + t * stopsInRoute + position] - walk;
-
-        if (departure >= from && departure < until) {
-          times.add(departure);
-        }
-      }
-    }
   }
 
   private applyFilters(journeys: Journey[]): Journey[] {

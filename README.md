@@ -103,6 +103,10 @@ const query = new RangeQuery(network, resultsFactory);
 const journeys = query.plan("NRW", "LST", new Date(), 9 * 60 * 60, 11 * 60 * 60);
 ```
 
+A journey walked all the way can set off at any time, so a range query does not list it, and between
+stations joined by footpaths it lists the trains that no walk beats on both arrival and number of
+legs. A depart after query returns the walk, leaving at the time asked.
+
 ### Parallel Range Query
 
 Runs the scans of a range query on a pool of planners instead of one after another, and stops once

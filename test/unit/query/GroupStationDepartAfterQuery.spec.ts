@@ -226,6 +226,48 @@ describe("GroupStationDepartAfterQuery", () => {
     expect(legsOf(network, ["A", "B"], ["C", "D"]).length).toEqual(1);
   });
 
+  it("sets off on a walk at the time asked and arrives when it is walked", () => {
+    const network = createNetwork(feed([], { "A": [tf("A", "B", 10)], "B": [tf("B", "C", 20)] }));
+
+    expect(timesOf(network, "A", "B", 900)).toEqual([[900, 910]]);
+    expect(timesOf(network, "A", "C", 900)).toEqual([[900, 930]]);
+  });
+
+  it("times a walk that has to wait for the next day from when it is walked", () => {
+    const network = createNetwork(feed(
+      [t(st("A", null, 1000), st("B", 3000, null))],
+      // only open early in the day, and the train gets in after it has shut
+      { "B": [{ ...tf("B", "C", 60), endTime: 2000 }] }
+    ));
+
+    expect(timesOf(network, "A", "C", 900)).toEqual([[1000, 86460]]);
+  });
+
+  it("arrives when the walk after the last train ends, where it ends after midnight", () => {
+    const network = createNetwork(feed(
+      [t(st("A", null, 1000), st("B", 85900, null))],
+      { "B": [{ ...tf("B", "C", 600), endTime: 86399 }] },
+      { "B": 300 }
+    ));
+
+    expect(timesOf(network, "A", "C", 900)).toEqual([[1000, 86500]]);
+  });
+
+  it("sets off in time for tomorrow's train where today is only a walk", () => {
+    const network = createNetwork(feed(
+      [t(st("B", null, 500), st("C", 600, null))],
+      { "A": [tf("A", "B", 10)] }
+    ));
+
+    expect(timesOf(network, "A", "C", 900)).toEqual([[86890, 87000]]);
+  });
+
+  function timesOf(network: Network, origin: string, destination: string, time: number): number[][] {
+    return new GroupStationDepartAfterQuery(network, journeyFactory, 2)
+      .plan([origin], [destination], new Date("2019-04-18"), time)
+      .map(journey => [journey.departureTime, journey.arrivalTime]);
+  }
+
   function legsOf(network: Network, origins: string[], destinations: string[]): string[][] {
     return new GroupStationDepartAfterQuery(network, journeyFactory, 1)
       .plan(origins, destinations, new Date("2019-04-18"), 900)
