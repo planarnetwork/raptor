@@ -1,9 +1,12 @@
 import type { Network } from "../network/Network.js";
 import type { ResultsFactory } from "../results/ResultsFactory.js";
-import type { StopID } from "@gb-transit/gtfs-loader";
-import type { Journey } from "../results/Journey.js";
+import { getDateNumber, type StopID, type Time } from "@gb-transit/gtfs-loader";
+import { isTimetableLeg, type Journey } from "../results/Journey.js";
 import type { JourneyFilter } from "../results/filter/JourneyFilter.js";
 import { GroupStationDepartAfterQuery } from "./GroupStationDepartAfterQuery.js";
+import { collectDepartures } from "./collectDepartures.js";
+import { checkCovered, dayOffset } from "../network/TripCalendar.js";
+import type { StopIdx } from "../network/Timetable.js";
 
 /**
  * Use the Raptor algorithm to generate a full day of results.
@@ -22,6 +25,10 @@ export class RangeQuery {
   /**
    * Perform a query at midnight, and then continue to search one minute after the earliest departure of each set of
    * results.
+   *
+   * A journey walked all the way can set off at any time, so it is not listed. Between stations
+   * joined by footpaths a search is made from every time a train can be set off for, and the trains
+   * listed are those no walk beats on both arrival and number of legs.
    */
   public plan(
     origin: StopID,
@@ -31,6 +38,18 @@ export class RangeQuery {
     endTime: number = this.ONE_DAY
   ): Journey[] {
 
+    const onFoot = this.onFoot(origin);
+    const to = this.network.stopIndex.get(destination);
+    const walking = to === undefined || origin === destination ? undefined : onFoot.get(to);
+    const results = walking === undefined
+      ? this.planByDepartures(origin, destination, date, time, endTime)
+      // the walk is charged the interchange time of each station passed through, but not the last
+      : this.planBesideWalk(origin, destination, date, time, endTime, onFoot, walking - this.interchangeAt(to as StopIdx));
+
+    return this.filters.reduce((rs, filter) => filter.apply(rs), results);
+  }
+
+  private planByDepartures(origin: StopID, destination: StopID, date: Date, time: Time, endTime: Time): Journey[] {
     const results: Journey[] = [];
 
     while (time < endTime) {
@@ -45,7 +64,83 @@ export class RangeQuery {
       time = Math.min(...newResults.map(j => j.departureTime)) + 1;
     }
 
-    return this.filters.reduce((rs, filter) => filter.apply(rs), results);
+    return results;
+  }
+
+  /**
+   * A walk hides the trains arriving after it until a search starts near enough their time, so the
+   * departures of one search do not say where the next should start.
+   */
+  private planBesideWalk(
+    origin: StopID,
+    destination: StopID,
+    date: Date,
+    time: Time,
+    endTime: Time,
+    onFoot: Map<StopIdx, Time>,
+    walking: Time
+  ): Journey[] {
+    checkCovered(this.network, getDateNumber(date));
+
+    const { timetable } = this.network;
+    const offset = dayOffset(timetable.routes.calendar, getDateNumber(date));
+    const setOffTimes = new Set<Time>(time < endTime ? [time] : []);
+
+    // a train boarded after walking longer than the whole way takes cannot beat the walk
+    for (const [stop, walk] of onFoot) {
+      if (walk < walking) {
+        collectDepartures(setOffTimes, timetable, stop, walk, offset, time, endTime);
+      }
+    }
+
+    // the same train is found from each time until it is the next to be caught
+    const results = new Map<string, Journey>();
+
+    for (const setOff of [...setOffTimes].sort((a, b) => a - b)) {
+      for (const journey of this.groupQuery.plan([origin], [destination], date, setOff)) {
+        const key = `${journey.departureTime} ${journey.arrivalTime} ${journey.legs.length}`;
+
+        if (journey.legs.some(isTimetableLeg) && !results.has(key)) {
+          results.set(key, journey);
+        }
+      }
+    }
+
+    return [...results.values()].sort((a, b) => a.departureTime - b.departureTime);
+  }
+
+  /**
+   * The stations that can be walked to from the origin, each with how long after setting off a
+   * train can be boarded there
+   */
+  private onFoot(origin: StopID): Map<StopIdx, Time> {
+    const start = this.network.stopIndex.get(origin);
+
+    if (start === undefined) {
+      return new Map();
+    }
+
+    const { transfers } = this.network.timetable;
+    const reached = new Map<StopIdx, Time>([[start, 0]]);
+    const queue = [start];
+
+    for (const stop of queue) {
+      for (let i = transfers.offsets[stop]; i < transfers.offsets[stop + 1]; i++) {
+        const to = transfers.destination[i];
+        const walk = (reached.get(stop) as Time) + transfers.duration[i] + this.interchangeAt(to);
+
+        if (walk < (reached.get(to) ?? Number.POSITIVE_INFINITY)) {
+          reached.set(to, walk);
+          queue.push(to);
+        }
+      }
+    }
+
+    return reached;
+  }
+
+  private interchangeAt(stop: StopIdx): Time {
+    return this.network.timetable.interchange[stop];
   }
 
 }

@@ -1,4 +1,4 @@
-import { allDays, feed, j, setDefaultTrip, st, t } from "../util.js";
+import { allDays, feed, j, setDefaultTrip, st, t, tf } from "../util.js";
 import { describe, it, expect } from "vitest";
 import { JourneyFactory } from "../../../src/results/JourneyFactory.js";
 import { createNetwork } from "../../../src/network/Network.js";
@@ -128,5 +128,61 @@ describe("RangeQuery", () => {
     expect(result.map(journey => journey.departureTime)).toEqual([1000]);
     expect(date).toEqual(new Date("2018-10-16"));
   });
+
+  it("lists the trains that beat walking, and not the walk", () => {
+    const network = createNetwork(feed([
+      t(st("A", null, 1000), st("C", 1100, null)),
+      // slower than walking
+      t(st("A", null, 2000), st("C", 3000, null)),
+      t(st("A", null, 5000), st("C", 5100, null))
+    ], { "A": [tf("A", "C", 600)] }));
+    const query = new RangeQuery(network, journeyFactory);
+
+    expect(timesOf(query.plan("A", "C", new Date("2018-10-16")))).toEqual([[1000, 1100], [5000, 5100]]);
+  });
+
+  it("finds a train walked to from a station it could also walk all the way from", () => {
+    const network = createNetwork(feed(
+      [t(st("B", null, 5000), st("C", 5100, null))],
+      { "A": [tf("A", "B", 10), tf("A", "C", 600)] },
+      { "B": 30 }
+    ));
+    const query = new RangeQuery(network, journeyFactory);
+
+    expect(timesOf(query.plan("A", "C", new Date("2018-10-16")))).toEqual([[4990, 5100]]);
+  });
+
+  it("finds a train hidden by the walk beside a later one of fewer legs", () => {
+    const network = createNetwork(feed([
+      t(st("B", null, 4000), st("C", 4500, null)),
+      // fewer legs than walking, so found even while the walk is sooner
+      t(st("A", null, 5000), st("C", 5100, null))
+    ], { "A": [tf("A", "B", 2000)], "B": [tf("B", "C", 2000)] }));
+    const query = new RangeQuery(network, journeyFactory);
+
+    expect(timesOf(query.plan("A", "C", new Date("2018-10-16")))).toEqual([[2000, 4500], [5000, 5100]]);
+  });
+
+  it("finds a train after a walk to where walking all the way also changes", () => {
+    const network = createNetwork(feed(
+      [t(st("B", null, 5000), st("C", 5100, null))],
+      { "A": [tf("A", "B", 500)], "B": [tf("B", "C", 500)] },
+      { "B": 600 }
+    ));
+    const query = new RangeQuery(network, journeyFactory);
+
+    expect(timesOf(query.plan("A", "C", new Date("2018-10-16")))).toEqual([[4500, 5100]]);
+  });
+
+  it("finishes with no journeys where walking is the only way", () => {
+    const network = createNetwork(feed([], { "A": [tf("A", "C", 600)] }));
+    const query = new RangeQuery(network, journeyFactory);
+
+    expect(query.plan("A", "C", new Date("2018-10-16"))).toEqual([]);
+  });
+
+  function timesOf(journeys: { departureTime: number, arrivalTime: number }[]): number[][] {
+    return journeys.map(journey => [journey.departureTime, journey.arrivalTime]);
+  }
 
 });

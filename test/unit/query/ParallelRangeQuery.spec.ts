@@ -72,6 +72,13 @@ describe("ParallelRangeQuery", () => {
     expect(actual[0].arrivalTime).toBe(1100);
   });
 
+  it("does not list a walk all the way", async () => {
+    const network = createNetwork(feed(trips, { A: [tf("A", "C", 600)] }));
+    const parallel = new ParallelRangeQuery(network, pool(network, 2));
+
+    expect(departureTimes(await parallel.plan("A", "C", new Date(date), 1, 2400))).toEqual([1000, 1200, 1400, 1600]);
+  });
+
   it("returns nothing for an origin the feed has no stop for", async () => {
     const network = createNetwork(feed(trips));
     const parallel = new ParallelRangeQuery(network, pool(network, 2));
