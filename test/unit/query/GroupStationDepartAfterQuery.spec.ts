@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
-import { feed, j, setDefaultTrip, st, t } from "../util.js";
-import { createNetwork } from "../../../src/network/Network.js";
+import { feed, j, setDefaultTrip, st, t, tf } from "../util.js";
+import { createNetwork, type Network } from "../../../src/network/Network.js";
 import { JourneyFactory } from "../../../src/results/JourneyFactory.js";
 import { MultipleCriteriaFilter } from "../../../src/results/filter/MultipleCriteriaFilter.js";
 import { GroupStationDepartAfterQuery } from "../../../src/query/GroupStationDepartAfterQuery.js";
@@ -72,7 +72,7 @@ describe("GroupStationDepartAfterQuery", () => {
     expect(query.plan(["Z"], ["C"], new Date("2019-04-18"), 900)).toEqual([]);
   });
 
-  it("plans to multiple destinations", () => {
+  it("returns the best journey to any destination rather than one to each", () => {
     const trips = [
       t(
         st("A", null, 1000),
@@ -97,11 +97,6 @@ describe("GroupStationDepartAfterQuery", () => {
         st("A", null, 1000),
         st("B", 1030, 1035),
         st("C", 1100, null)
-      ]),
-      j([
-        st("A", null, 1200),
-        st("B", 1230, 1235),
-        st("D", 1300, null)
       ])
     ]);
   });
@@ -164,13 +159,77 @@ describe("GroupStationDepartAfterQuery", () => {
       j([
         st("B", 1030, 1035),
         st("C", 1100, null)
-      ]),
-      j([
-        st("A", null, 1200),
-        st("_", 1230, 1235),
-        st("D", 1300, null)
       ])
     ]);
   });
+
+  it("keeps a journey of fewer legs that arrives later at another destination", () => {
+    const network = createNetwork(feed([
+      t(st("A", null, 1000), st("C", 1200, null)),
+      t(st("A", null, 1000), st("B", 1010, null)),
+      t(st("B", null, 1020), st("D", 1050, null))
+    ]));
+
+    expect(legsOf(network, ["A"], ["C", "D"])).toEqual([["A-C"], ["A-B", "B-D"]]);
+  });
+
+  it("counts a walk as a leg when keeping journeys of fewer legs", () => {
+    const network = createNetwork(feed([
+      t(st("A", null, 1000), st("C", 1200, null)),
+      t(st("B", null, 1000), st("C", 1100, null))
+    ], { "A": [tf("A", "B", 10)] }));
+
+    expect(legsOf(network, ["A"], ["C"])).toEqual([["A-C"], ["A-B", "B-C"]]);
+  });
+
+  it("does not walk from one destination to another", () => {
+    const network = createNetwork(feed(
+      [t(st("A", null, 1000), st("B", 1010, null))],
+      { "B": [tf("B", "C", 1)] }
+    ));
+
+    expect(legsOf(network, ["A"], ["C", "B"])).toEqual([["A-B"]]);
+  });
+
+  it("does not walk from one origin to another", () => {
+    const network = createNetwork(feed(
+      [t(st("B", null, 1000), st("C", 1100, null))],
+      { "A": [tf("A", "B", 10)] }
+    ));
+
+    expect(legsOf(network, ["A", "B"], ["C"])).toEqual([["B-C"]]);
+  });
+
+  it("boards at the last origin a train calls at and alights at the first destination", () => {
+    const network = createNetwork(feed([
+      t(st("A", null, 1000), st("B", 1010, 1015), st("C", 1030, 1035), st("D", 1040, null))
+    ]));
+
+    expect(legsOf(network, ["A", "B"], ["D", "C"])).toEqual([["B-C"]]);
+  });
+
+  it("does not take a station that is also an origin as a destination", () => {
+    const network = createNetwork(feed([t(st("A", null, 1000), st("B", 1010, null))]));
+
+    expect(legsOf(network, ["A"], ["A", "B"])).toEqual([["A-B"]]);
+    expect(legsOf(network, ["A"], ["A"])).toEqual([]);
+    expect(legsOf(network, [], ["B"])).toEqual([]);
+  });
+
+  it("returns the same journey whatever order the stations are listed in", () => {
+    const network = createNetwork(feed([
+      t(st("A", null, 1000), st("C", 1100, null)),
+      t(st("B", null, 1000), st("D", 1100, null))
+    ]));
+
+    expect(legsOf(network, ["B", "A"], ["D", "C"])).toEqual(legsOf(network, ["A", "B"], ["C", "D"]));
+    expect(legsOf(network, ["A", "B"], ["C", "D"]).length).toEqual(1);
+  });
+
+  function legsOf(network: Network, origins: string[], destinations: string[]): string[][] {
+    return new GroupStationDepartAfterQuery(network, journeyFactory, 1)
+      .plan(origins, destinations, new Date("2019-04-18"), 900)
+      .map(journey => journey.legs.map(leg => `${leg.origin}-${leg.destination}`));
+  }
 
 });

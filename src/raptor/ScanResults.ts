@@ -16,8 +16,19 @@ export class ScanResults {
   private readonly bestArrivals: Int32Array;
   private readonly kArrivals: Int32Array[];
   private readonly kConnections: ConnectionIndex;
+  private readonly destinations: Uint8Array;
+  /**
+   * The best arrival at any destination, without the interchange time there. It is in an array so
+   * that it is held as an integer, NOT_REACHED being too large for a small one.
+   */
+  private readonly bestAtDestination = new Int32Array([NOT_REACHED]);
 
-  constructor(numStops: number, origins: Origins) {
+  constructor(
+    numStops: number,
+    origins: Origins,
+    destinations: StopIdx[] = [],
+    private readonly interchange: Int32Array = new Int32Array(numStops)
+  ) {
     // round zero: the origins are reached at their departure time, nothing else is reached at all
     const initialArrivals = new Int32Array(numStops).fill(NOT_REACHED);
 
@@ -29,6 +40,22 @@ export class ScanResults {
     this.kArrivals = [initialArrivals];
     this.bestArrivals = initialArrivals.slice();
     this.kConnections = Array.from({ length: numStops }, () => []);
+    this.destinations = new Uint8Array(numStops);
+
+    for (const stop of destinations) {
+      this.destinations[stop] = 1;
+    }
+  }
+
+  /**
+   * Whether an arrival is worth recording: sooner than the stop has been reached, and sooner than
+   * any destination has been. Nothing carries on from a stop to arrive before it got there, so an
+   * arrival no sooner than the best at a destination leads to no journey that beats it. As the best
+   * only gets sooner from one round to the next, a journey found in an earlier round is kept, with
+   * its fewer legs, however much sooner a later round arrives.
+   */
+  public isImprovement(stop: StopIdx, arrival: Time): boolean {
+    return arrival < this.bestArrivals[stop] && arrival - this.interchange[stop] < this.bestAtDestination[0];
   }
 
   public addRound(): void {
@@ -73,6 +100,10 @@ export class ScanResults {
 
     arrivals[stop] = time;
     this.bestArrivals[stop] = time;
+
+    if (this.destinations[stop] === 1) {
+      this.bestAtDestination[0] = time - this.interchange[stop];
+    }
   }
 }
 
