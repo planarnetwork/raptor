@@ -1,6 +1,7 @@
 import type { Network } from "../network/Network.js";
 import type { ConnectionIndex } from "../raptor/Connection.js";
 import type { StopIdx } from "../network/Timetable.js";
+import type { Origins } from "../raptor/RaptorAlgorithm.js";
 import type { Journey } from "./Journey.js";
 
 /**
@@ -8,6 +9,10 @@ import type { Journey } from "./Journey.js";
  */
 export interface ResultsFactory {
 
-  getResults(kConnections: ConnectionIndex, destination: StopIdx, network: Network): Journey[];
+  /**
+   * The journeys to a destination. The origins are those the scan started from, with the time each
+   * was started at, which is the only thing that says when a journey made of walks sets off.
+   */
+  getResults(kConnections: ConnectionIndex, destination: StopIdx, network: Network, origins?: Origins): Journey[];
 
 }

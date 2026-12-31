@@ -2,6 +2,7 @@ import { isTransfer, type ConnectionIndex } from "../raptor/Connection.js";
 import type { Time } from "@gb-transit/gtfs-loader";
 import type { StopIdx } from "../network/Timetable.js";
 import type { Network } from "../network/Network.js";
+import type { Origins } from "../raptor/RaptorAlgorithm.js";
 import { originIndexOf, stopTimesOf, tripOf } from "../raptor/Connection.js";
 import type { ResultsFactory } from "./ResultsFactory.js";
 import { isTimetableLeg } from "./Journey.js";
@@ -15,13 +16,19 @@ export class JourneyFactory implements ResultsFactory {
   /**
    * Take the best result of each round for the given destination and turn it into a journey.
    */
-  public getResults(kConnections: ConnectionIndex, destination: StopIdx, network: Network): Journey[] {
+  public getResults(
+    kConnections: ConnectionIndex,
+    destination: StopIdx,
+    network: Network,
+    origins: Origins = new Map()
+  ): Journey[] {
     const results: Journey[] = [];
 
     for (const k of Object.keys(kConnections[destination])) {
       const legs = this.getJourneyLegs(kConnections, k, destination, network);
-      const departureTime = this.getDepartureTime(legs);
-      const arrivalTime = this.getArrivalTime(legs);
+      const startTime = origins.get(network.stopIndex.get(legs[0].origin) as StopIdx) ?? 0;
+      const departureTime = this.getDepartureTime(legs, startTime);
+      const arrivalTime = this.getArrivalTime(legs, startTime);
 
       results.push({ legs, departureTime, arrivalTime });
     }
@@ -66,7 +73,7 @@ export class JourneyFactory implements ResultsFactory {
     return legs.reverse();
   }
 
-  private getDepartureTime(legs: AnyLeg[]): Time {
+  private getDepartureTime(legs: AnyLeg[], startTime: Time): Time {
     let transferDuration = 0;
 
     for (const leg of legs) {
@@ -78,10 +85,11 @@ export class JourneyFactory implements ResultsFactory {
       }
     }
 
-    return 0;
+    // a journey made only of walks sets off as soon as the scan does
+    return startTime;
   }
 
-  private getArrivalTime(legs: AnyLeg[]): Time {
+  private getArrivalTime(legs: AnyLeg[], startTime: Time): Time {
     let transferDuration = 0;
 
     for (let i = legs.length - 1; i >= 0; i--) {
@@ -95,6 +103,6 @@ export class JourneyFactory implements ResultsFactory {
       }
     }
 
-    return 0;
+    return startTime + transferDuration;
   }
 }
