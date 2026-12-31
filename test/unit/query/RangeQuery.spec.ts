@@ -1,8 +1,9 @@
-import { feed, j, setDefaultTrip, st, t } from "../util.js";
+import { allDays, feed, j, setDefaultTrip, st, t } from "../util.js";
 import { describe, it, expect } from "vitest";
 import { JourneyFactory } from "../../../src/results/JourneyFactory.js";
 import { createNetwork } from "../../../src/network/Network.js";
 import { RangeQuery } from "../../../src/query/RangeQuery.js";
+import { Service } from "@gb-transit/gtfs-loader";
 
 describe("RangeQuery", () => {
   const journeyFactory = new JourneyFactory();
@@ -109,6 +110,23 @@ describe("RangeQuery", () => {
         st("C", 1500, null)
       ]),
     ]);
+  });
+
+  it("plans every scan on the day asked for, after one of them has searched the next", () => {
+    const tomorrow = new Service(20181017, 20181017, allDays, {});
+    const trips = [
+      t(st("A", null, 1000), st("B", 1030, null)),
+      t(st("B", null, 500), st("C", 600, null)),
+      { ...t(st("A", null, 2000), st("C", 2100, null)), service: tomorrow }
+    ];
+
+    const network = createNetwork(feed(trips));
+    const query = new RangeQuery(network, journeyFactory);
+    const date = new Date("2018-10-16");
+    const result = query.plan("A", "C", date);
+
+    expect(result.map(journey => journey.departureTime)).toEqual([1000]);
+    expect(date).toEqual(new Date("2018-10-16"));
   });
 
 });

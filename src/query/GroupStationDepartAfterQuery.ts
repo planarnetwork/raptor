@@ -69,11 +69,13 @@ export class GroupStationDepartAfterQuery {
    */
   private getJourneys(origins: Origins, destinations: StopIdx[], startDate: Date): Journey[] {
     const connectionIndexes: ConnectionIndex[] = [];
+    // the caller's date is theirs, and a range query plans every scan with it
+    const date = new Date(startDate);
 
     for (let i = 0; i < this.maxSearchDays; i++) {
       // a later day's rounds count only that day's legs, so an arrival in one says nothing about the
       // journeys of fewer legs altogether, and that day is scanned one to all
-      const [kConnections, bestArrivals] = this.raptor.scan(origins, getDateNumber(startDate), i === 0 ? destinations : []);
+      const [kConnections, bestArrivals] = this.raptor.scan(origins, getDateNumber(date), i === 0 ? destinations : []);
       const results = this.getJourneysFromConnections(kConnections, connectionIndexes, destinations);
 
       if (results.length > 0) {
@@ -82,7 +84,7 @@ export class GroupStationDepartAfterQuery {
 
       // reset the origin departure times, and increment the day by one
       origins = this.getFoundStations(kConnections, bestArrivals);
-      startDate.setDate(startDate.getDate() + 1);
+      date.setDate(date.getDate() + 1);
       connectionIndexes.push(kConnections);
     }
 
