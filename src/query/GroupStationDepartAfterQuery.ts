@@ -1,6 +1,8 @@
 import type { ConnectionIndex } from "../raptor/Connection.js";
 import { type Origins, RaptorAlgorithm } from "../raptor/RaptorAlgorithm.js";
-import type { StopID, Time, Transfer } from "@gb-transit/gtfs-loader";
+import {
+  walkArrival, walkDeparture, type DateNumber, type StopID, type Time, type Transfer
+} from "@gb-transit/gtfs-loader";
 import type { Network } from "../network/Network.js";
 import type { ResultsFactory } from "../results/ResultsFactory.js";
 import { checkCovered } from "../network/TripCalendar.js";
@@ -57,7 +59,7 @@ export class GroupStationDepartAfterQuery {
     }
 
     const originTimes: Origins = new Map(originStops.map(stop => [stop, time]));
-    const results = bestJourneys(this.getJourneys(originTimes, destinationStops, date), time);
+    const results = bestJourneys(this.getJourneys(originTimes, destinationStops, date));
 
     // apply each filter to the results
     return this.filters.reduce((rs, filter) => filter.apply(rs), results);
@@ -75,15 +77,18 @@ export class GroupStationDepartAfterQuery {
     for (let i = 0; i < this.maxSearchDays; i++) {
       // a later day's rounds count only that day's legs, so an arrival in one says nothing about the
       // journeys of fewer legs altogether, and that day is scanned one to all
-      const [kConnections, bestArrivals] = this.raptor.scan(origins, getDateNumber(date), i === 0 ? destinations : []);
-      const results = this.getJourneysFromConnections({ kConnections, origins }, previousDays, destinations);
+      const scanDate = getDateNumber(date);
+      const [kConnections, bestArrivals] = this.raptor.scan(origins, scanDate, i === 0 ? destinations : []);
+      const results = this.getJourneysFromConnections(
+        { kConnections, origins, date: scanDate }, previousDays, destinations
+      );
 
       if (results.length > 0) {
         return results;
       }
 
       // reset the origin departure times, and increment the day by one
-      previousDays.push({ kConnections, origins });
+      previousDays.push({ kConnections, origins, date: scanDate });
       origins = this.getFoundStations(kConnections, bestArrivals);
       date.setDate(date.getDate() + 1);
     }
@@ -126,56 +131,60 @@ export class GroupStationDepartAfterQuery {
    * into individual journeys.
    */
   private getJourneysFromConnections(
-    { kConnections, origins }: Scan,
+    scan: Scan,
     previousDays: Scan[],
     destinations: StopIdx[]
   ): Journey[] {
 
-    const destinationsWithResults = destinations.filter(d => kConnections[d].length > 0);
+    const destinationsWithResults = destinations.filter(d => scan.kConnections[d].length > 0);
     const initialResults = destinationsWithResults
-      .flatMap(d => this.resultsFactory.getResults(kConnections, d, this.network, origins));
+      .flatMap(d => this.resultsFactory.getResults(scan.kConnections, d, this.network, scan.origins, scan.date));
 
     // reverse the previous days and then work back through each one pre-pending journeys
-    return previousDays
-      .reverse()
-      .reduce((journeys, day) => this.completeJourneys(journeys, day), initialResults);
+    const days = [...previousDays, scan];
+    let journeys = initialResults;
+
+    for (let i = days.length - 2; i >= 0; i--) {
+      journeys = this.completeJourneys(journeys, days[i], days[i + 1].date);
+    }
+
+    return journeys;
   }
 
   /**
    * Reducer that takes the current list of journeys and prepends results based on the given scan
    */
-  private completeJourneys(results: Journey[], { kConnections, origins }: Scan): Journey[] {
+  private completeJourneys(results: Journey[], { kConnections, origins, date }: Scan, nextDate: DateNumber): Journey[] {
     // for every results we have so far
     return results.flatMap(journeyB => {
       // find some results to the origin of that result and merge them together
       const origin = this.network.stopIndex.get(journeyB.legs[0].origin) as StopIdx;
 
       return this.resultsFactory
-        .getResults(kConnections, origin, this.network, origins)
-        .map(journeyA => this.mergeJourneys(journeyA, journeyB));
+        .getResults(kConnections, origin, this.network, origins, date)
+        // it may have fewer legs than the arrival journey B was searched from, and arrive too late for it
+        .filter(journeyA => !journeyB.legs.some(isTimetableLeg)
+          || journeyA.arrivalTime - DAY + this.interchange(journeyB.legs[0].origin) <= journeyB.departureTime)
+        .map(journeyA => this.mergeJourneys(journeyA, journeyB, date, nextDate));
     });
   }
 
   /**
-   * Add journey B to the end of journey A and correct the arrival / departure times
+   * Add journey B, found by the scan of the next date, to the end of journey A and correct the arrival
+   * and departure times
    */
-  private mergeJourneys(journeyA: Journey, journeyB: Journey): Journey {
+  private mergeJourneys(journeyA: Journey, journeyB: Journey, dateA: DateNumber, dateB: DateNumber): Journey {
     let { departureTime } = journeyA;
     let arrivalTime = journeyB.arrivalTime + DAY;
 
     // walks with no train before them are left until there is just time to catch the next day's
     if (!journeyA.legs.some(isTimetableLeg) && journeyB.legs.some(isTimetableLeg)) {
-      departureTime = journeyB.departureTime + DAY - this.walkingTime(journeyA);
+      departureTime = walkDeparture(journeyA.legs as Transfer[], dateA, journeyB.departureTime + DAY);
     }
 
-    // walks with no train after them follow straight on, unless the first has shut for the day
+    // walks with no train after them follow straight on, on the next date as soon as they are open
     if (!journeyB.legs.some(isTimetableLeg)) {
-      const [walk] = journeyB.legs as Transfer[];
-      const setOff = journeyA.arrivalTime > walk.endTime
-        ? Math.max(journeyA.arrivalTime, DAY + walk.startTime)
-        : journeyA.arrivalTime;
-
-      arrivalTime = setOff + this.walkingTime(journeyB);
+      arrivalTime = walkArrival(journeyB.legs as Transfer[], dateB, Math.max(0, journeyA.arrivalTime - DAY)) + DAY;
     }
 
     return {
@@ -185,11 +194,8 @@ export class GroupStationDepartAfterQuery {
     };
   }
 
-  /**
-   * How long a journey made only of walks takes
-   */
-  private walkingTime(journey: Journey): Time {
-    return journey.legs.reduce((total, leg) => total + (leg as Transfer).duration, 0);
+  private interchange(stop: StopID): Time {
+    return this.network.timetable.interchange[this.network.stopIndex.get(stop) as StopIdx];
   }
 
   /**
@@ -228,4 +234,5 @@ export class GroupStationDepartAfterQuery {
 interface Scan {
   kConnections: ConnectionIndex;
   origins: Origins;
+  date: DateNumber;
 }

@@ -36,6 +36,7 @@ export function feed(
     routes: {},
     agencies: {},
     areas: {},
+    shapes: {},
     feedInfo: { startDate: 20180101, endDate: 20201231 }
   };
 }

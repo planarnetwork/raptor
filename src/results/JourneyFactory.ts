@@ -1,12 +1,14 @@
 import { isTransfer, type ConnectionIndex } from "../raptor/Connection.js";
-import type { Time } from "@gb-transit/gtfs-loader";
+import {
+  walkArrival, walkDeparture, type DateNumber, type Time, type Transfer
+} from "@gb-transit/gtfs-loader";
 import type { StopIdx } from "../network/Timetable.js";
 import type { Network } from "../network/Network.js";
 import type { Origins } from "../raptor/RaptorAlgorithm.js";
 import { originIndexOf, stopTimesOf, tripOf } from "../raptor/Connection.js";
 import type { ResultsFactory } from "./ResultsFactory.js";
 import { isTimetableLeg } from "./Journey.js";
-import type { AnyLeg, Journey } from "./Journey.js";
+import type { AnyLeg, Journey, TimetableLeg } from "./Journey.js";
 
 /**
  * Extracts journeys from the kConnections index.
@@ -20,15 +22,16 @@ export class JourneyFactory implements ResultsFactory {
     kConnections: ConnectionIndex,
     destination: StopIdx,
     network: Network,
-    origins: Origins = new Map()
+    origins: Origins = new Map(),
+    date: DateNumber = 0
   ): Journey[] {
     const results: Journey[] = [];
 
     for (const k of Object.keys(kConnections[destination])) {
       const legs = this.getJourneyLegs(kConnections, k, destination, network);
       const startTime = origins.get(network.stopIndex.get(legs[0].origin) as StopIdx) ?? 0;
-      const departureTime = this.getDepartureTime(legs, startTime);
-      const arrivalTime = this.getArrivalTime(legs, startTime);
+      const departureTime = this.getDepartureTime(legs, startTime, date);
+      const arrivalTime = this.getArrivalTime(legs, startTime, date);
 
       results.push({ legs, departureTime, arrivalTime });
     }
@@ -73,36 +76,19 @@ export class JourneyFactory implements ResultsFactory {
     return legs.reverse();
   }
 
-  private getDepartureTime(legs: AnyLeg[], startTime: Time): Time {
-    let transferDuration = 0;
-
-    for (const leg of legs) {
-      if (!isTimetableLeg(leg)) {
-        transferDuration += leg.duration;
-      }
-      else {
-        return leg.stopTimes[0].departureTime - transferDuration;
-      }
-    }
+  private getDepartureTime(legs: AnyLeg[], startTime: Time, date: DateNumber): Time {
+    const train = legs.findIndex(isTimetableLeg);
 
     // a journey made only of walks sets off as soon as the scan does
-    return startTime;
+    return train === -1
+      ? startTime
+      : walkDeparture(legs.slice(0, train) as Transfer[], date, (legs[train] as TimetableLeg).stopTimes[0].departureTime);
   }
 
-  private getArrivalTime(legs: AnyLeg[], startTime: Time): Time {
-    let transferDuration = 0;
+  private getArrivalTime(legs: AnyLeg[], startTime: Time, date: DateNumber): Time {
+    const train = legs.findLastIndex(isTimetableLeg);
+    const arrival = train === -1 ? startTime : (legs[train] as TimetableLeg).stopTimes.at(-1)!.arrivalTime;
 
-    for (let i = legs.length - 1; i >= 0; i--) {
-      const leg = legs[i];
-
-      if (!isTimetableLeg(leg)) {
-        transferDuration += leg.duration;
-      }
-      else {
-        return leg.stopTimes[leg.stopTimes.length - 1].arrivalTime + transferDuration;
-      }
-    }
-
-    return startTime + transferDuration;
+    return walkArrival(legs.slice(train + 1) as Transfer[], date, arrival);
   }
 }

@@ -1,4 +1,3 @@
-import type { Time } from "@gb-transit/gtfs-loader";
 import { isTimetableLeg, type Journey } from "./Journey.js";
 
 /**
@@ -8,9 +7,9 @@ import { isTimetableLeg, type Journey } from "./Journey.js";
  * Of journeys arriving together on as many trains only one is kept: the one departing latest, then
  * the one walking least.
  */
-export function bestJourneys(journeys: Journey[], departAfter: Time): Journey[] {
+export function bestJourneys(journeys: Journey[]): Journey[] {
   const ranked = journeys
-    .map(journey => rank(journey, departAfter))
+    .map(rank)
     .sort((a, b) =>
       a.arrival - b.arrival
       || a.trains - b.trains
@@ -35,23 +34,10 @@ export function bestJourneys(journeys: Journey[], departAfter: Time): Journey[] 
 }
 
 /**
- * What a journey is ranked on, read off its legs: it arrives when its last train does, plus the
- * walks after it. A journey made only of walks has no times of its own, so it sets off when the
- * query does.
+ * What a journey is ranked on
  */
-function rank(journey: Journey, departAfter: Time) {
-  let arrival = departAfter;
-  let trains = 0;
+function rank(journey: Journey) {
+  const trains = journey.legs.filter(isTimetableLeg).length;
 
-  for (const leg of journey.legs) {
-    if (isTimetableLeg(leg)) {
-      arrival = leg.stopTimes[leg.stopTimes.length - 1].arrivalTime;
-      trains++;
-    }
-    else {
-      arrival += leg.duration;
-    }
-  }
-
-  return { journey, arrival, trains, legs: journey.legs.length };
+  return { journey, arrival: journey.arrivalTime, trains, legs: journey.legs.length };
 }

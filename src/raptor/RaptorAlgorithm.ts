@@ -1,10 +1,11 @@
 import type { ConnectionIndex } from "./Connection.js";
-import type { DateNumber, Time } from "@gb-transit/gtfs-loader";
+import { setOffTime, type DateNumber, type Time } from "@gb-transit/gtfs-loader";
 import { RouteQueue } from "./Queue.js";
 import { RouteCursor } from "./RouteCursor.js";
 import { NO_TRIP, TripScanner } from "./TripScanner.js";
 import { type Arrivals, ScanResults } from "./ScanResults.js";
-import { NOT_REACHED, type StopIdx, type Timetable } from "../network/Timetable.js";
+import { NOT_REACHED, type StopIdx, type Timetable, type DatedTransfers } from "../network/Timetable.js";
+import { transfersOn } from "../network/transfersOn.js";
 
 /**
  * Implementation of the Raptor journey planning algorithm
@@ -36,13 +37,14 @@ export class RaptorAlgorithm {
     const tripScanner = new TripScanner(this.timetable.routes, date);
     const results = new ScanResults(interchange.length, origins, destinations, interchange);
 
+    const transfers = transfersOn(this.timetable.transfers, date);
     let markedStops = [...origins.keys()];
 
     while (markedStops.length > 0) {
       results.addRound();
 
       this.scanRoutes(results, tripScanner, markedStops);
-      this.scanTransfers(results, markedStops);
+      this.scanTransfers(results, transfers, markedStops);
 
       markedStops = results.getMarkedStops();
     }
@@ -86,9 +88,9 @@ export class RaptorAlgorithm {
     }
   }
 
-  private scanTransfers(results: ScanResults, markedStops: StopIdx[]): void {
-    const { interchange, transfers } = this.timetable;
-    const { offsets, index, destination, duration, from, until } = transfers;
+  private scanTransfers(results: ScanResults, transfers: DatedTransfers, markedStops: StopIdx[]): void {
+    const { interchange } = this.timetable;
+    const { offsets, index, destination, duration, hours } = transfers;
 
     for (const stop of markedStops) {
       const previousArrival = results.previousArrival(stop);
@@ -96,9 +98,9 @@ export class RaptorAlgorithm {
 
       for (let i = offsets[stop]; i < end; i++) {
         const to = destination[i];
-        const arrival = previousArrival + duration[i] + interchange[to];
+        const arrival = setOffTime(hours[i], previousArrival) + duration[i] + interchange[to];
 
-        if (from[i] <= arrival && until[i] >= arrival && results.isImprovement(to, arrival)) {
+        if (results.isImprovement(to, arrival)) {
           results.setTransfer(index[i], to, arrival);
         }
       }
