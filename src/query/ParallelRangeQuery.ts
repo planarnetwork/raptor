@@ -1,12 +1,11 @@
 import { getDateNumber, lastSetOffTime } from "@gb-transit/gtfs-loader";
-import type { StopID, Time } from "@gb-transit/gtfs-loader";
+import type { DateNumber, StopID, Time } from "@gb-transit/gtfs-loader";
 import type { Network } from "../network/Network.js";
 import { isTimetableLeg, type Journey } from "../results/Journey.js";
 import type { JourneyFilter } from "../results/filter/JourneyFilter.js";
 import type { AsyncPlanner } from "./AsyncPlanner.js";
-import { collectDepartures } from "./collectDepartures.js";
-import { dayOffset, NOT_COVERED } from "../network/TripCalendar.js";
-import { transfersOn } from "../network/transfersOn.js";
+import { DepartureTimes } from "./DepartureTimes.js";
+import { TransferCalendar } from "../network/TransferCalendar.js";
 
 const ONE_DAY = 24 * 60 * 60;
 
@@ -26,6 +25,9 @@ const ONE_DAY = 24 * 60 * 60;
  */
 export class ParallelRangeQuery {
 
+  private readonly departureTimes: DepartureTimes;
+  private readonly transferCalendar: TransferCalendar;
+
   constructor(
     private readonly network: Network,
     private readonly planners: AsyncPlanner[],
@@ -34,6 +36,9 @@ export class ParallelRangeQuery {
     if (planners.length === 0) {
       throw new Error("A ParallelRangeQuery needs at least one planner");
     }
+
+    this.departureTimes = new DepartureTimes(network.timetable);
+    this.transferCalendar = new TransferCalendar(network.timetable.transfers);
   }
 
   /**
@@ -48,7 +53,7 @@ export class ParallelRangeQuery {
     endTime: Time = ONE_DAY,
     maxResults: number = Number.MAX_SAFE_INTEGER
   ): Promise<Journey[]> {
-    const departures = this.departureTimes(origin, date, time, endTime);
+    const departures = this.getSetOffTimes(origin, getDateNumber(date), time, endTime);
     const results: Journey[] = [];
 
     for (let i = 0; i < departures.length; i += this.planners.length) {
@@ -71,40 +76,29 @@ export class ParallelRangeQuery {
   }
 
   /**
-   * Every time a journey could leave the origin at, in order.
+   * Return every time a journey could leave the origin, in order.
    *
-   * A journey does not have to start on a vehicle at the origin, it can walk somewhere else and
-   * board there, so the times trips leave the far end of a footpath count too, less the time the
-   * walk takes.
+   * A journey may start by walking to another stop, in which case it leaves the origin in time to catch a trip there.
    */
-  private departureTimes(origin: StopID, date: Date, from: Time, until: Time): Time[] {
+  private getSetOffTimes(origin: StopID, date: DateNumber, time: Time, endTime: Time): Time[] {
     const stop = this.network.stopIndex.get(origin);
 
     if (stop === undefined) {
       return [];
     }
 
-    const { timetable } = this.network;
-    const { routes } = timetable;
-    const dateNumber = getDateNumber(date);
-    const offset = dayOffset(routes.calendar, dateNumber);
+    const { offsets, destination, duration, hours } = this.transferCalendar.getTransfers(date);
+    const times = this.departureTimes.getDepartures(stop, date);
 
-    if (offset === NOT_COVERED) {
-      return [];
+    for (let i = offsets[stop]; i < offsets[stop + 1]; i++) {
+      for (const departureTime of this.departureTimes.getDepartures(destination[i], date)) {
+        times.push(lastSetOffTime(hours[i], departureTime - duration[i]));
+      }
     }
 
-    const times = new Set<Time>();
-    const transfers = transfersOn(timetable.transfers, dateNumber);
-
-    collectDepartures(times, timetable, stop, departure => departure, offset, from, until);
-
-    for (let i = transfers.offsets[stop]; i < transfers.offsets[stop + 1]; i++) {
-      const setOff = (departure: Time) => lastSetOffTime(transfers.hours[i], departure - transfers.duration[i]);
-
-      collectDepartures(times, timetable, transfers.destination[i], setOff, offset, from, until);
-    }
-
-    return [...times].sort((a, b) => a - b);
+    return [...new Set(times)]
+      .filter(t => t >= time && t < endTime)
+      .sort((a, b) => a - b);
   }
 
   private applyFilters(journeys: Journey[]): Journey[] {

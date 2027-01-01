@@ -18,8 +18,8 @@ export class ScanResults {
   private readonly kConnections: ConnectionIndex;
   private readonly destinations: Uint8Array;
   /**
-   * The best arrival at any destination, without the interchange time there. It is in an array so
-   * that it is held as an integer, NOT_REACHED being too large for a small one.
+   * Best arrival time at any destination, without the interchange time. An array with a single entry
+   * is used as it is faster than a number property, NOT_REACHED is too large for V8 to store inline.
    */
   private readonly bestAtDestination = new Int32Array([NOT_REACHED]);
 
@@ -48,11 +48,8 @@ export class ScanResults {
   }
 
   /**
-   * Whether an arrival is worth recording: sooner than the stop has been reached, and sooner than
-   * any destination has been. Nothing carries on from a stop to arrive before it got there, so an
-   * arrival no sooner than the best at a destination leads to no journey that beats it. As the best
-   * only gets sooner from one round to the next, a journey found in an earlier round is kept, with
-   * its fewer legs, however much sooner a later round arrives.
+   * Returns true if the arrival is earlier than the best arrival at the stop and the best arrival at
+   * any destination, as a later arrival can't lead to a better journey.
    */
   public isImprovement(stop: StopIdx, arrival: Time): boolean {
     return arrival < this.bestArrivals[stop] && arrival - this.interchange[stop] < this.bestAtDestination[0];
