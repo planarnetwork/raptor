@@ -1,5 +1,4 @@
 import type { Journey, TimetableLeg } from "../results/Journey.js";
-import type { Network } from "../network/Network.js";
 import { loadGTFS, loadGTFSFromUrl } from "@gb-transit/gtfs-loader";
 import type { GTFSFeed, LoadProgress, Stop } from "@gb-transit/gtfs-loader";
 import { createNetwork } from "../network/Network.js";
@@ -20,8 +19,7 @@ import type { PlainJourney, PlainLeg, PlannerEvent, PlannerRequest, PlannerRespo
 export class PlannerHost {
 
   private feed: GTFSFeed | undefined;
-  private network: Network | undefined;
-  private readonly resultsFactory = new JourneyFactory();
+  private query: GroupStationDepartAfterQuery | undefined;
 
   public async handle(request: PlannerRequest, post: (event: PlannerEvent) => void): Promise<PlannerResponse> {
     try {
@@ -48,7 +46,8 @@ export class PlannerHost {
       ? await loadGTFSFromUrl(location.url, options)
       : await loadGTFS(location, options);
 
-    this.network = createNetwork(this.feed, request.date === undefined ? undefined : new Date(request.date));
+    const network = createNetwork(this.feed, request.date === undefined ? undefined : new Date(request.date));
+    this.query = new GroupStationDepartAfterQuery(network, new JourneyFactory());
 
     // the routes, agencies and areas go back once, here, rather than a route name and an operator
     // name being copied onto every leg of every journey planned afterwards. They are small - the GB
@@ -57,8 +56,8 @@ export class PlannerHost {
     return {
       id: request.id,
       type: "loaded",
-      stops: this.network.stopIds.length,
-      trips: this.network.trips.length,
+      stops: network.stopIds.length,
+      trips: network.trips.length,
       routes: this.feed.routes,
       agencies: this.feed.agencies,
       areas: this.feed.areas
@@ -66,25 +65,21 @@ export class PlannerHost {
   }
 
   private plan(request: Extract<PlannerRequest, { type: "plan" }>): PlannerResponse {
-    const network = this.loaded();
-    const query = new GroupStationDepartAfterQuery(network, this.resultsFactory);
-    const journeys = query.plan(request.origins, request.destinations, new Date(request.date), request.time);
+    const journeys = this.loaded(this.query).plan(request.origins, request.destinations, new Date(request.date), request.time);
 
     return { id: request.id, type: "planned", journeys: journeys.map(toPlainJourney) };
   }
 
   private stops(request: Extract<PlannerRequest, { type: "stops" }>): PlannerResponse {
-    this.loaded();
-
-    return { id: request.id, type: "stops", stops: Object.values((this.feed as GTFSFeed).stops) as Stop[] };
+    return { id: request.id, type: "stops", stops: Object.values(this.loaded(this.feed).stops) as Stop[] };
   }
 
-  private loaded(): Network {
-    if (this.network === undefined) {
+  private loaded<T>(value: T | undefined): T {
+    if (value === undefined) {
       throw new Error("No feed has been loaded yet, send a load request before planning");
     }
 
-    return this.network;
+    return value;
   }
 
 }

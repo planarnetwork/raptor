@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Transfer } from "@gb-transit/gtfs-loader";
 import { createNetwork } from "../../../src/network/Network.js";
-import { transfersOn } from "../../../src/network/transfersOn.js";
 import { DepartAfterQuery } from "../../../src/query/DepartAfterQuery.js";
 import { GroupStationDepartAfterQuery } from "../../../src/query/GroupStationDepartAfterQuery.js";
 import { ParallelDepartAfterQuery } from "../../../src/query/ParallelDepartAfterQuery.js";
@@ -95,22 +94,6 @@ describe("RangeQuery between stations joined by a weekend footpath", () => {
 
     expect(query.plan("A", "B", new Date(tuesday)).map(j => j.arrivalTime)).toEqual([1500]);
     expect(query.plan("A", "B", new Date(saturday))).toEqual([]);
-  });
-
-});
-
-describe("transfersOn", () => {
-
-  it("keeps the timetable's own footpaths where all are open", () => {
-    const { transfers } = walkThenTrain(tf("A", "B", 100)).timetable;
-
-    expect(transfersOn(transfers, 20181016).index).toBe(transfers.index);
-  });
-
-  it("filters once for a date", () => {
-    const { transfers } = walkThenTrain({ ...tf("A", "B", 100), days: weekend }).timetable;
-
-    expect(transfersOn(transfers, 20181016)).toBe(transfersOn(transfers, 20181016));
   });
 
 });

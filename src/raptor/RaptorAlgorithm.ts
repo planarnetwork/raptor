@@ -5,7 +5,7 @@ import { RouteCursor } from "./RouteCursor.js";
 import { NO_TRIP, TripScanner } from "./TripScanner.js";
 import { type Arrivals, ScanResults } from "./ScanResults.js";
 import { NOT_REACHED, type StopIdx, type Timetable, type DatedTransfers } from "../network/Timetable.js";
-import { transfersOn } from "../network/transfersOn.js";
+import { TransferCalendar } from "../network/TransferCalendar.js";
 
 /**
  * Implementation of the Raptor journey planning algorithm
@@ -16,28 +16,28 @@ export class RaptorAlgorithm {
    */
   private readonly routes: RouteCursor;
   private readonly queue: RouteQueue;
+  private readonly transferCalendar: TransferCalendar;
 
   constructor(
     private readonly timetable: Timetable
   ) {
     this.routes = new RouteCursor(timetable.routes);
     this.queue = new RouteQueue(timetable.routes.stopOffsets.length - 1);
+    this.transferCalendar = new TransferCalendar(timetable.transfers);
   }
 
   /**
    * Perform a plan of the routes at a given time and return the resulting kConnections index
    *
-   * With no destinations every stop is reached as soon as it can be, one to all. With destinations
-   * the scan is only asked for the best journeys to any of them, so nothing that arrives no sooner
-   * than the best arrival at one is followed: a stop that is not on the way to a best journey may
-   * be missing from the result, as may a destination another one is reached no later than.
+   * If there are any destinations the scan only looks for the best journeys to one of them, so the
+   * results for every other stop are incomplete. Otherwise it finds the best arrival at every stop.
    */
   public scan(origins: Origins, date: DateNumber, destinations: StopIdx[] = []): [ConnectionIndex, Arrivals] {
     const { interchange } = this.timetable;
     const tripScanner = new TripScanner(this.timetable.routes, date);
     const results = new ScanResults(interchange.length, origins, destinations, interchange);
+    const transfers = this.transferCalendar.getTransfers(date);
 
-    const transfers = transfersOn(this.timetable.transfers, date);
     let markedStops = [...origins.keys()];
 
     while (markedStops.length > 0) {
