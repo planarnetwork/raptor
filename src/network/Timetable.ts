@@ -1,3 +1,4 @@
+import type { Transfer } from "@gb-transit/gtfs-loader";
 import type { TripCalendar } from "./TripCalendar.js";
 
 /**
@@ -76,6 +77,11 @@ export interface Transfers {
   from: Int32Array;
   /** Latest time the footpath can be used */
   until: Int32Array;
+  /**
+   * The transfers index names, which say the dates each is open on. Without them every footpath is
+   * open on every date.
+   */
+  source?: Transfer[];
 }
 
 /**

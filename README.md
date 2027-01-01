@@ -272,6 +272,8 @@ station the algorithm planned it as.
 
 ## Dates
 
+A footpath is used only on the dates `transfers.txt` allows, by the date searched even after midnight; a search that runs on into the next day takes that day's footpaths for it.
+
 The timetable holds a calendar for a fixed period, taken from `feed_info.txt` where the feed gives
 one and 120 days from today where it does not. Planning for a date outside that period throws
 rather than quietly finding nothing. To plan for a different period, set `feedInfo` on the feed

@@ -6,6 +6,7 @@ import type { JourneyFilter } from "../results/filter/JourneyFilter.js";
 import type { AsyncPlanner } from "./AsyncPlanner.js";
 import { collectDepartures } from "./collectDepartures.js";
 import { dayOffset, NOT_COVERED } from "../network/TripCalendar.js";
+import { transfersOn } from "../network/transfersOn.js";
 
 const ONE_DAY = 24 * 60 * 60;
 
@@ -84,14 +85,16 @@ export class ParallelRangeQuery {
     }
 
     const { timetable } = this.network;
-    const { routes, transfers } = timetable;
-    const offset = dayOffset(routes.calendar, getDateNumber(date));
+    const { routes } = timetable;
+    const dateNumber = getDateNumber(date);
+    const offset = dayOffset(routes.calendar, dateNumber);
 
     if (offset === NOT_COVERED) {
       return [];
     }
 
     const times = new Set<Time>();
+    const transfers = transfersOn(timetable.transfers, dateNumber);
 
     collectDepartures(times, timetable, stop, 0, offset, from, until);
 

@@ -4,7 +4,8 @@ import { RouteQueue } from "./Queue.js";
 import { RouteCursor } from "./RouteCursor.js";
 import { NO_TRIP, TripScanner } from "./TripScanner.js";
 import { type Arrivals, ScanResults } from "./ScanResults.js";
-import { NOT_REACHED, type StopIdx, type Timetable } from "../network/Timetable.js";
+import { NOT_REACHED, type StopIdx, type Timetable, type Transfers } from "../network/Timetable.js";
+import { transfersOn } from "../network/transfersOn.js";
 
 /**
  * Implementation of the Raptor journey planning algorithm
@@ -36,13 +37,14 @@ export class RaptorAlgorithm {
     const tripScanner = new TripScanner(this.timetable.routes, date);
     const results = new ScanResults(interchange.length, origins, destinations, interchange);
 
+    const transfers = transfersOn(this.timetable.transfers, date);
     let markedStops = [...origins.keys()];
 
     while (markedStops.length > 0) {
       results.addRound();
 
       this.scanRoutes(results, tripScanner, markedStops);
-      this.scanTransfers(results, markedStops);
+      this.scanTransfers(results, transfers, markedStops);
 
       markedStops = results.getMarkedStops();
     }
@@ -86,8 +88,8 @@ export class RaptorAlgorithm {
     }
   }
 
-  private scanTransfers(results: ScanResults, markedStops: StopIdx[]): void {
-    const { interchange, transfers } = this.timetable;
+  private scanTransfers(results: ScanResults, transfers: Transfers, markedStops: StopIdx[]): void {
+    const { interchange } = this.timetable;
     const { offsets, index, destination, duration, from, until } = transfers;
 
     for (const stop of markedStops) {

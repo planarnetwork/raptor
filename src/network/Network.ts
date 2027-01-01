@@ -283,7 +283,7 @@ function indexTransfers(transfers: Transfer[], stopIndex: Map<StopID, StopIdx>, 
     until[at] = Math.min(transfer.endTime, NO_END_TIME);
   }
 
-  return { offsets, index, destination, duration, from, until };
+  return { offsets, index, destination, duration, from, until, source: transfers };
 }
 
 /**

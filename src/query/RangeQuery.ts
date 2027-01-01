@@ -1,12 +1,13 @@
 import type { Network } from "../network/Network.js";
 import type { ResultsFactory } from "../results/ResultsFactory.js";
-import { getDateNumber, type StopID, type Time } from "@gb-transit/gtfs-loader";
+import { getDateNumber, type DateNumber, type StopID, type Time } from "@gb-transit/gtfs-loader";
 import { isTimetableLeg, type Journey } from "../results/Journey.js";
 import type { JourneyFilter } from "../results/filter/JourneyFilter.js";
 import { GroupStationDepartAfterQuery } from "./GroupStationDepartAfterQuery.js";
 import { collectDepartures } from "./collectDepartures.js";
 import { checkCovered, dayOffset } from "../network/TripCalendar.js";
 import type { StopIdx } from "../network/Timetable.js";
+import { transfersOn } from "../network/transfersOn.js";
 
 /**
  * Use the Raptor algorithm to generate a full day of results.
@@ -38,7 +39,7 @@ export class RangeQuery {
     endTime: number = this.ONE_DAY
   ): Journey[] {
 
-    const onFoot = this.onFoot(origin);
+    const onFoot = this.onFoot(origin, getDateNumber(date));
     const to = this.network.stopIndex.get(destination);
     const walking = to === undefined || origin === destination ? undefined : onFoot.get(to);
     const results = walking === undefined
@@ -113,14 +114,14 @@ export class RangeQuery {
    * The stations that can be walked to from the origin, each with how long after setting off a
    * train can be boarded there
    */
-  private onFoot(origin: StopID): Map<StopIdx, Time> {
+  private onFoot(origin: StopID, date: DateNumber): Map<StopIdx, Time> {
     const start = this.network.stopIndex.get(origin);
 
     if (start === undefined) {
       return new Map();
     }
 
-    const { transfers } = this.network.timetable;
+    const transfers = transfersOn(this.network.timetable.transfers, date);
     const reached = new Map<StopIdx, Time>([[start, 0]]);
     const queue = [start];
 
