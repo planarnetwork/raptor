@@ -101,10 +101,10 @@ describe("RangeQuery between stations joined by a weekend footpath", () => {
 
 describe("transfersOn", () => {
 
-  it("gives the timetable's own footpaths where all are open", () => {
+  it("keeps the timetable's own footpaths where all are open", () => {
     const { transfers } = walkThenTrain(tf("A", "B", 100)).timetable;
 
-    expect(transfersOn(transfers, 20181016)).toBe(transfers);
+    expect(transfersOn(transfers, 20181016).index).toBe(transfers.index);
   });
 
   it("filters once for a date", () => {

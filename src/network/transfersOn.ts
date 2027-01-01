@@ -1,13 +1,13 @@
-import { isTransferOpen, type DateNumber } from "@gb-transit/gtfs-loader";
-import type { Transfers } from "./Timetable.js";
+import { getTransferHours, isTransferOpen, type DateNumber } from "@gb-transit/gtfs-loader";
+import type { DatedTransfers, Transfers } from "./Timetable.js";
 
-const filtered = new WeakMap<Transfers, Map<DateNumber, Transfers>>();
+const filtered = new WeakMap<Transfers, Map<DateNumber, DatedTransfers>>();
 
 /**
- * The footpaths open on a date. They are picked out the first time a date is asked for, and where
- * all of them are open they are the timetable's own arrays.
+ * The footpaths open on a date, with the hours of each on it. They are picked out the first time a
+ * date is asked for, and where all of them are open they share the timetable's own arrays.
  */
-export function transfersOn(transfers: Transfers, date: DateNumber): Transfers {
+export function transfersOn(transfers: Transfers, date: DateNumber): DatedTransfers {
   let dates = filtered.get(transfers);
 
   if (dates === undefined) {
@@ -25,12 +25,8 @@ export function transfersOn(transfers: Transfers, date: DateNumber): Transfers {
   return open;
 }
 
-function openTransfers(transfers: Transfers, date: DateNumber): Transfers {
+function openTransfers(transfers: Transfers, date: DateNumber): DatedTransfers {
   const { offsets, index, source } = transfers;
-
-  if (source === undefined) {
-    return transfers;
-  }
 
   const kept: number[] = [];
   const keptOffsets = new Int32Array(offsets.length);
@@ -45,8 +41,10 @@ function openTransfers(transfers: Transfers, date: DateNumber): Transfers {
     keptOffsets[stop + 1] = kept.length;
   }
 
+  const hours = kept.map(i => getTransferHours(source[index[i]], date));
+
   if (kept.length === index.length) {
-    return transfers;
+    return { ...transfers, hours };
   }
 
   const pick = (array: Int32Array) => Int32Array.from(kept, i => array[i]);
@@ -56,8 +54,7 @@ function openTransfers(transfers: Transfers, date: DateNumber): Transfers {
     index: pick(index),
     destination: pick(transfers.destination),
     duration: pick(transfers.duration),
-    from: pick(transfers.from),
-    until: pick(transfers.until),
-    source
+    source,
+    hours
   };
 }

@@ -275,3 +275,20 @@ describe("GroupStationDepartAfterQuery", () => {
   }
 
 });
+
+describe("GroupStationDepartAfterQuery over two days", () => {
+
+  it("does not add a next day's train to a journey that arrives after it has left", () => {
+    const network = createNetwork(feed([
+      t(st("A", null, 79200), st("C", 93600, null)),
+      t(st("A", null, 79200), st("B", 80000, null)),
+      t(st("B", null, 81000), st("C", 82800, null)),
+      t(st("C", null, 3600), st("D", 4600, null))
+    ]));
+    const journeys = new GroupStationDepartAfterQuery(network, new JourneyFactory())
+      .plan(["A"], ["D"], new Date("2018-10-16"), 79200);
+
+    expect(journeys.map(j => j.legs.length)).toEqual([3]);
+  });
+
+});

@@ -1,4 +1,4 @@
-import { getDateNumber } from "@gb-transit/gtfs-loader";
+import { getDateNumber, lastSetOffTime } from "@gb-transit/gtfs-loader";
 import type { StopID, Time } from "@gb-transit/gtfs-loader";
 import type { Network } from "../network/Network.js";
 import { isTimetableLeg, type Journey } from "../results/Journey.js";
@@ -96,10 +96,12 @@ export class ParallelRangeQuery {
     const times = new Set<Time>();
     const transfers = transfersOn(timetable.transfers, dateNumber);
 
-    collectDepartures(times, timetable, stop, 0, offset, from, until);
+    collectDepartures(times, timetable, stop, departure => departure, offset, from, until);
 
     for (let i = transfers.offsets[stop]; i < transfers.offsets[stop + 1]; i++) {
-      collectDepartures(times, timetable, transfers.destination[i], transfers.duration[i], offset, from, until);
+      const setOff = (departure: Time) => lastSetOffTime(transfers.hours[i], departure - transfers.duration[i]);
+
+      collectDepartures(times, timetable, transfers.destination[i], setOff, offset, from, until);
     }
 
     return [...times].sort((a, b) => a - b);

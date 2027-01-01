@@ -7,12 +7,6 @@ import { DROP_OFF, PICK_UP, type RouteIdx, type StopIdx, type Timetable } from "
 const DEFAULT_INTERCHANGE_TIME = 0;
 
 /**
- * A transfer with no time window has Number.MAX_SAFE_INTEGER as its end, which does not fit in
- * the Int32Array it is packed into. Any time past the largest one a feed can express will do.
- */
-const NO_END_TIME = 0x7fffffff;
-
-/**
  * Build the timetable the algorithm scans, and the tables that turn its integers back into the
  * feed's trips, transfers and stops.
  *
@@ -268,8 +262,6 @@ function indexTransfers(transfers: Transfer[], stopIndex: Map<StopID, StopIdx>, 
   const index = sharedInt32Array(transfers.length);
   const destination = sharedInt32Array(transfers.length);
   const duration = sharedInt32Array(transfers.length);
-  const from = sharedInt32Array(transfers.length);
-  const until = sharedInt32Array(transfers.length);
   const next = offsets.slice();
 
   for (let i = 0; i < transfers.length; i++) {
@@ -279,11 +271,9 @@ function indexTransfers(transfers: Transfer[], stopIndex: Map<StopID, StopIdx>, 
     index[at] = i;
     destination[at] = stopIndex.get(transfer.destination) as StopIdx;
     duration[at] = transfer.duration;
-    from[at] = transfer.startTime;
-    until[at] = Math.min(transfer.endTime, NO_END_TIME);
   }
 
-  return { offsets, index, destination, duration, from, until, source: transfers };
+  return { offsets, index, destination, duration, source: transfers };
 }
 
 /**

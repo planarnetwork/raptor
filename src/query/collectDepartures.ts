@@ -3,14 +3,14 @@ import type { Timetable } from "../network/Timetable.js";
 
 /**
  * Add the times a journey could leave the origin to catch a trip departing the given stop, which
- * is the trip's departure less the time it takes to walk there. The offset is that of the date in
+ * setOff gives from the trip's departure and the walk there. The offset is that of the date in
  * the trip calendar, and only times from `from` up to `until` are added.
  */
 export function collectDepartures(
   times: Set<Time>,
   { routes, routesByStop }: Timetable,
   stop: number,
-  walk: Time,
+  setOff: (departure: Time) => Time,
   offset: number,
   from: Time,
   until: Time
@@ -30,7 +30,7 @@ export function collectDepartures(
         continue;
       }
 
-      const departure = departures[stopTimesBase[route] + t * stopsInRoute + position] - walk;
+      const departure = setOff(departures[stopTimesBase[route] + t * stopsInRoute + position]);
 
       if (departure >= from && departure < until) {
         times.add(departure);

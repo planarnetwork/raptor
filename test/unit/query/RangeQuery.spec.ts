@@ -181,6 +181,16 @@ describe("RangeQuery", () => {
     expect(query.plan("A", "C", new Date("2018-10-16"))).toEqual([]);
   });
 
+  it("does not list a walk all the way which a footpath opening on a later day makes possible", () => {
+    const network = createNetwork(feed([], {
+      "A": [tf("A", "B", 600)],
+      "B": [{ ...tf("B", "C", 600), startDate: 20181017 }]
+    }));
+    const query = new RangeQuery(network, journeyFactory);
+
+    expect(query.plan("A", "C", new Date("2018-10-16"), 1, 1000)).toEqual([]);
+  });
+
   function timesOf(journeys: { departureTime: number, arrivalTime: number }[]): number[][] {
     return journeys.map(journey => [journey.departureTime, journey.arrivalTime]);
   }

@@ -272,7 +272,11 @@ station the algorithm planned it as.
 
 ## Dates
 
-A footpath is used only on the dates `transfers.txt` allows, by the date searched even after midnight; a search that runs on into the next day takes that day's footpaths for it.
+A footpath is used only on the dates `transfers.txt` allows, by the date searched; a search that runs
+on into the next day takes that day's footpaths for it. One with a `start_time` and `end_time` is set
+off on from the one to the other: who is there while it is shut waits for it to open, that day or the
+next, and after midnight it must be open on the next date too. The times a journey lists leave out
+interchange times: its walks are timed as for someone walking straight on.
 
 The timetable holds a calendar for a fixed period, taken from `feed_info.txt` where the feed gives
 one and 120 days from today where it does not. Planning for a date outside that period throws

@@ -1,6 +1,8 @@
 import type { Network } from "../network/Network.js";
 import type { ResultsFactory } from "../results/ResultsFactory.js";
-import { getDateNumber, type DateNumber, type StopID, type Time } from "@gb-transit/gtfs-loader";
+import {
+  getDateNumber, isOpenAllDay, lastSetOffTime, type DateNumber, type StopID, type Time
+} from "@gb-transit/gtfs-loader";
 import { isTimetableLeg, type Journey } from "../results/Journey.js";
 import type { JourneyFilter } from "../results/filter/JourneyFilter.js";
 import { GroupStationDepartAfterQuery } from "./GroupStationDepartAfterQuery.js";
@@ -44,8 +46,7 @@ export class RangeQuery {
     const walking = to === undefined || origin === destination ? undefined : onFoot.get(to);
     const results = walking === undefined
       ? this.planByDepartures(origin, destination, date, time, endTime)
-      // the walk is charged the interchange time of each station passed through, but not the last
-      : this.planBesideWalk(origin, destination, date, time, endTime, onFoot, walking - this.interchangeAt(to as StopIdx));
+      : this.planBesideWalk(origin, destination, date, time, endTime, onFoot, walking);
 
     return this.filters.reduce((rs, filter) => filter.apply(rs), results);
   }
@@ -54,7 +55,9 @@ export class RangeQuery {
     const results: Journey[] = [];
 
     while (time < endTime) {
-      const newResults = this.groupQuery.plan([origin], [destination], date, time);
+      // one only walked, where a footpath opens on a later day, sets off whenever it is searched from
+      const newResults = this.groupQuery.plan([origin], [destination], date, time)
+        .filter(journey => journey.legs.some(isTimetableLeg));
 
       results.push(...newResults);
 
@@ -78,8 +81,8 @@ export class RangeQuery {
     date: Date,
     time: Time,
     endTime: Time,
-    onFoot: Map<StopIdx, Time>,
-    walking: Time
+    onFoot: Map<StopIdx, Walk>,
+    walking: Walk
   ): Journey[] {
     checkCovered(this.network, getDateNumber(date));
 
@@ -87,10 +90,13 @@ export class RangeQuery {
     const offset = dayOffset(timetable.routes.calendar, getDateNumber(date));
     const setOffTimes = new Set<Time>(time < endTime ? [time] : []);
 
-    // a train boarded after walking longer than the whole way takes cannot beat the walk
+    // a train boarded after walking longer than the whole way takes cannot beat the walk, if that is
+    // never shut. The walk is charged the interchange time of each station passed through, but not the last
+    const longest = walking.time - this.interchangeAt(this.network.stopIndex.get(destination) as StopIdx);
+
     for (const [stop, walk] of onFoot) {
-      if (walk < walking) {
-        collectDepartures(setOffTimes, timetable, stop, walk, offset, time, endTime);
+      if (walk.time < longest || !walking.open) {
+        collectDepartures(setOffTimes, timetable, stop, walk.setOff, offset, time, endTime);
       }
     }
 
@@ -114,7 +120,7 @@ export class RangeQuery {
    * The stations that can be walked to from the origin, each with how long after setting off a
    * train can be boarded there
    */
-  private onFoot(origin: StopID, date: DateNumber): Map<StopIdx, Time> {
+  private onFoot(origin: StopID, date: DateNumber): Map<StopIdx, Walk> {
     const start = this.network.stopIndex.get(origin);
 
     if (start === undefined) {
@@ -122,16 +128,23 @@ export class RangeQuery {
     }
 
     const transfers = transfersOn(this.network.timetable.transfers, date);
-    const reached = new Map<StopIdx, Time>([[start, 0]]);
+    const reached = new Map<StopIdx, Walk>([[start, { time: 0, open: true, setOff: departure => departure }]]);
     const queue = [start];
 
     for (const stop of queue) {
       for (let i = transfers.offsets[stop]; i < transfers.offsets[stop + 1]; i++) {
         const to = transfers.destination[i];
-        const walk = (reached.get(stop) as Time) + transfers.duration[i] + this.interchangeAt(to);
+        const so = reached.get(stop) as Walk;
+        const taken = transfers.duration[i] + this.interchangeAt(to);
+        const time = so.time + taken;
+        const hours = transfers.hours[i];
 
-        if (walk < (reached.get(to) ?? Number.POSITIVE_INFINITY)) {
-          reached.set(to, walk);
+        if (time < (reached.get(to)?.time ?? Number.POSITIVE_INFINITY)) {
+          reached.set(to, {
+            time,
+            open: so.open && isOpenAllDay(hours),
+            setOff: departure => so.setOff(lastSetOffTime(hours, departure - taken))
+          });
           queue.push(to);
         }
       }
@@ -144,4 +157,13 @@ export class RangeQuery {
     return this.network.timetable.interchange[stop];
   }
 
+}
+
+/** A way to a station on foot */
+interface Walk {
+  time: Time;
+  /** whether no footpath of it is ever shut */
+  open: boolean;
+  /** the latest time to set off on it for a train leaving the station */
+  setOff: (departure: Time) => Time;
 }
